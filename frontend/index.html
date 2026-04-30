@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智影 Cinema Hub - 企业级管理后台</title>
+
+    <link href="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.0/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/vue@2.7.14/dist/vue.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+
+    <style>
+        :root { --primary-blue: #4a90e2; --bg-gray: #f4f7f6; --text-main: #2c3e50; --gold: #ffc107; }
+        body { background-color: var(--bg-gray); font-family: 'Segoe UI', system-ui, sans-serif; color: var(--text-main); }
+        .navbar { background-color: #2c3e50; margin-bottom: 30px; position: sticky; top: 0; z-index: 1000; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1); }
+        
+        /* Toast 样式 */
+        .toast-container { position: fixed; top: 20px; right: 20px; z-index: 10000; }
+        .custom-toast { background: rgba(44, 62, 80, 0.96); color: white; padding: 14px 28px; border-radius: 50px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2); margin-bottom: 12px; display: flex; align-items: center; animation: slideIn 0.4s cubic-bezier(0.23, 1, 0.32, 1), fadeOut 0.5s 2.5s forwards; backdrop-filter: blur(10px); border-left: 4px solid var(--primary-blue); }
+        @keyframes slideIn { from { transform: translateX(120%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        @keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+
+        /* 筛选芯片 */
+        .filter-chip { border-radius: 20px; padding: 5px 16px; font-size: 0.85rem; border: 1px solid #ddd; background: #fff; cursor: pointer; transition: 0.2s; color: #666; }
+        .filter-chip:hover { border-color: var(--primary-blue); color: var(--primary-blue); }
+        .filter-chip.active { background: var(--primary-blue); color: white; border-color: var(--primary-blue); box-shadow: 0 4px 10px rgba(74, 144, 226, 0.3); }
+
+        /* 电影卡片 */
+        .movie-card { border: none; transition: all 0.3s cubic-bezier(.25, .8, .25, 1); border-radius: 18px; overflow: hidden; background: #fff; height: 100%; display: flex; flex-direction: column; cursor: pointer; box-shadow: 0 5px 15px rgba(0, 0, 0, 0.04); }
+        .movie-card:hover { transform: translateY(-10px); box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1); }
+        .card-img-top { height: 280px; object-fit: cover; transition: 0.6s; }
+        .movie-card:hover .card-img-top { transform: scale(1.08); }
+
+        /* 🚀 树状评论 UI 重构 */
+        .comment-group { border-bottom: 1px solid #f0f2f5; padding-bottom: 20px; }
+        .user-avatar { width: 40px; height: 40px; background: #e9ecef; color: #495057; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1rem; font-weight: bold; flex-shrink: 0; border: 2px solid #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .comment-user { font-weight: 700; color: #333; cursor: pointer; font-size: 0.95rem; }
+        .comment-user:hover { color: var(--primary-blue); }
+        
+        .replies-container { margin-left: 52px; border-left: 2px solid #edf2f7; padding-left: 15px; }
+        .comment-reply { background: #f8f9fa; padding: 12px 15px; border-radius: 12px; margin-top: 10px; transition: 0.2s; }
+        .comment-reply:hover { background: #f1f3f5; }
+        
+        .reply-btn { font-size: 0.75rem; color: var(--primary-blue); cursor: pointer; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.7; }
+        .reply-btn:hover { opacity: 1; text-decoration: underline; }
+        .at-user { color: var(--primary-blue); font-weight: 600; margin-right: 4px; }
+
+        /* 其他详情 UI */
+        .detail-poster { min-height: 650px; background-size: cover; background-position: center; position: relative; }
+        .star-rating span { cursor: pointer; font-size: 1.25rem; transition: 0.2s; display: inline-block; }
+        .star-rating span:hover { transform: scale(1.4); color: var(--gold) !important; }
+        .custom-search { border-radius: 30px; padding-left: 45px; background: #fff !important; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05); border: 1px solid transparent !important; height: 48px; }
+
+        [v-cloak] { display: none; }
+        .extra-small { font-size: 0.72rem; }
+    </style>
+</head>
+
+<body>
+
+    <div id="app" v-cloak>
+        <div class="toast-container">
+            <div v-for="t in toasts" :key="t.id" class="custom-toast">
+                <span class="me-3 fs-5">{{ t.icon }}</span>
+                <span class="fw-bold">{{ t.msg }}</span>
+            </div>
+        </div>
+
+        <div v-if="!isLoggedIn" class="container" style="margin-top: 8%;">
+            <div class="row justify-content-center">
+                <div class="col-md-4">
+                    <div class="card p-5 shadow-lg border-0" style="border-radius: 30px;">
+                        <div class="text-center mb-4">
+                            <span class="display-5">🎬</span>
+                            <h3 class="fw-bold mt-2">智影 Cinema Hub</h3>
+                            <p class="text-muted small">系统鉴权登录</p>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label extra-small fw-bold text-uppercase">Account</label>
+                            <input v-model="loginData.username" class="form-control form-control-lg border-0 bg-light px-4" style="border-radius: 15px;" placeholder="用户名">
+                        </div>
+                        <div class="mb-4">
+                            <label class="form-label extra-small fw-bold text-uppercase">Password</label>
+                            <input v-model="loginData.password" type="password" class="form-control form-control-lg border-0 bg-light px-4" style="border-radius: 15px;" placeholder="密码" @keyup.enter="login">
+                        </div>
+                        <button type="button" @click="login" class="btn btn-primary btn-lg w-100 fw-bold shadow py-3" style="border-radius: 15px;">立即登入</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div v-else>
+            <nav class="navbar navbar-dark py-3">
+                <div class="container">
+                    <a class="navbar-brand fw-bold d-flex align-items-center" href="javascript:void(0)" @click="resetFilters">
+                        <span class="fs-3 me-2">🎬</span> CINEMA HUB
+                    </a>
+                    <div class="d-flex align-items-center">
+                        <div class="text-end me-4 text-white">
+                            <div class="small fw-bold">{{ username }}</div>
+                            <div style="font-size: 0.65rem; opacity: 0.6;">{{ isAdmin ? '🛡️ 管理员' : '👤 运营人员' }}</div>
+                        </div>
+                        <button type="button" @click="logout" class="btn btn-outline-light btn-sm rounded-pill px-4">退出</button>
+                    </div>
+                </div>
+            </nav>
+
+            <div class="container pb-5">
+                <div class="row mb-5">
+                    <div class="col-md-3 col-6 mb-3" v-for="m in metrics" :key="m.label">
+                        <div class="card metric-card shadow-sm h-100 p-4 border-0" :class="m.bg" style="border-radius: 20px; color: white;">
+                            <small class="opacity-75 fw-bold text-uppercase">{{ m.label }}</small>
+                            <h3 class="fw-bold m-0 mt-2">{{ m.value }}</h3>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row mb-5 g-4">
+                    <div class="col-lg-6">
+                        <div class="card shadow-sm border-0 p-4 h-100" style="border-radius: 20px;">
+                            <h6 class="fw-bold mb-4">📊 资产类型分布 (点击筛选)</h6>
+                            <div class="chart-container"><canvas id="categoryCountChart"></canvas></div>
+                        </div>
+                    </div>
+                    <div class="col-lg-6">
+                        <div class="card shadow-sm border-0 p-4 h-100" style="border-radius: 20px;">
+                            <h6 class="fw-bold mb-4">📈 质量均分分析</h6>
+                            <div class="chart-container"><canvas id="categoryRatingChart"></canvas></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card shadow-sm border-0 p-4 mb-4" style="border-radius: 25px;">
+                    <div class="row g-3 align-items-center">
+                        <div class="col-lg-5">
+                            <div class="position-relative">
+                                <span class="position-absolute top-50 start-0 translate-middle-y ms-3">🔍</span>
+                                <input type="text" class="form-control form-control-lg custom-search" v-model="filterParams.search" placeholder="检索标题、导演、简介...">
+                            </div>
+                        </div>
+                        <div class="col-lg-7 d-flex flex-wrap align-items-center gap-2">
+                            <div class="filter-chip" :class="{ active: filterParams.min_rating == 8 }" @click="toggleFilter('min_rating', 8)">⭐ 8分以上</div>
+                            <div v-for="cat in categories" :key="cat.id" class="filter-chip" :class="{ active: filterParams.category_name == cat.name }" @click="toggleFilter('category_name', cat.name)">{{ cat.name }}</div>
+
+                            <div class="ms-auto d-flex gap-2">
+                                <select class="form-select form-select-sm rounded-pill" v-model="filterParams.ordering" @change="fetchMovies()">
+                                    <option value="-created_at">最新入库</option>
+                                    <option value="-rating">评分最高</option>
+                                    <option value="-likes">点赞最高</option>
+                                </select>
+                                <button v-if="isAdmin" class="btn btn-success btn-sm rounded-pill px-3 fw-bold" data-bs-toggle="modal" data-bs-target="#addMovieModal">+ 新增</button>
+                                <button class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold" @click="exportData">📥 导出</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-4">
+                    <div class="col-xl-4 col-lg-6" v-for="movie in movies" :key="movie.id">
+                        <div class="card movie-card" @click="openDetail(movie)">
+                            <div class="row g-0 h-100">
+                                <div class="col-4 overflow-hidden">
+                                    <img :src="movie.cover || 'https://via.placeholder.com/200x300'" class="card-img-top">
+                                </div>
+                                <div class="col-8">
+                                    <div class="card-body d-flex flex-column h-100 p-4">
+                                        <div class="d-flex justify-content-between align-items-start mb-2">
+                                            <h5 class="fw-bold text-truncate m-0" style="max-width: 150px;">{{ movie.title }}</h5>
+                                            <span class="badge bg-light text-dark extra-small border">{{ movie.category_detail?.name }}</span>
+                                        </div>
+                                        <div class="mb-3 text-warning">
+                                            <span v-for="n in 5">{{ n <= Math.round(movie.rating/2) ? '★' : '☆' }}</span>
+                                            <small class="ms-2 text-muted fw-bold">{{ movie.rating }}</small>
+                                        </div>
+                                        <p class="extra-small text-muted text-truncate-3 mb-4">{{ movie.summary || '暂无详细描述...' }}</p>
+                                        
+                                        <div class="mt-auto d-flex justify-content-between align-items-center">
+                                            <button type="button" class="btn btn-sm btn-light rounded-pill px-3 fw-bold" :class="{'animate-heart': movie.isLiking}" @click.stop="likeMovie(movie)">❤️ {{ movie.likes || 0 }}</button>
+                                            <div v-if="isAdmin">
+                                                <button class="btn btn-link btn-sm p-0 me-2 text-decoration-none fw-bold" @click.stop="openEditModal(movie)">编辑</button>
+                                                <button class="btn btn-link btn-sm p-0 text-danger text-decoration-none fw-bold" @click.stop="deleteMovie(movie.id)">销毁</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row mt-5" v-if="totalCount > 0">
+                    <div class="col-12 d-flex justify-content-center gap-3">
+                        <button class="btn btn-white shadow-sm border rounded-pill px-4 py-2 fw-bold" :disabled="!prevPage" @click="fetchMovies(prevPage)">← 上一页</button>
+                        <button class="btn btn-white shadow-sm border rounded-pill px-4 py-2 fw-bold" :disabled="!nextPage" @click="fetchMovies(nextPage)">下一页 →</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal fade" id="movieDetailModal" tabindex="-1">
+                <div class="modal-dialog modal-xl modal-dialog-centered">
+                    <div class="modal-content border-0 shadow-lg" style="border-radius: 25px; overflow: hidden;" v-if="selectedMovie">
+                        <div class="modal-body p-0">
+                            <div class="row g-0">
+                                <div class="col-md-5 d-none d-md-block detail-poster" :style="{ backgroundImage: 'url(' + (selectedMovie.cover || 'https://via.placeholder.com/500x750') + ')' }"></div>
+                                <div class="col-md-7 d-flex flex-column bg-white" style="height: 750px;">
+                                    <div class="p-4 border-bottom d-flex justify-content-between align-items-start">
+                                        <div>
+                                            <h2 class="fw-bold mb-2">{{ selectedMovie.title }}</h2>
+                                            <div class="d-flex align-items-center gap-3">
+                                                <span class="badge bg-primary px-3 py-2 rounded-pill">{{ selectedMovie.category_detail?.name }}</span>
+                                                <div class="star-rating">
+                                                    <span v-for="n in 5" @click="rateMovie(selectedMovie, n*2)" :style="{ color: n <= Math.round(selectedMovie.rating/2) ? 'var(--gold)' : '#dee2e6' }">★</span>
+                                                    <span class="ms-2 fw-bold text-muted">{{ selectedMovie.rating }}分</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                    </div>
+
+                                    <div class="flex-grow-1 overflow-auto p-4 comment-scroll-box" id="detailScrollBox">
+                                        <h6 class="fw-bold mb-2 text-uppercase small text-muted">Storyline</h6>
+                                        <p class="text-secondary small mb-5" style="line-height: 1.8;">{{ selectedMovie.summary || '该片暂无剧情介绍。' }}</p>
+                                        
+                                        <h6 class="fw-bold mb-4">💬 互动社区 ({{ totalCommentsCount }})</h6>
+                                        
+                                        <div class="comment-list">
+                                            <div v-if="!selectedMovie.comments?.length" class="text-center text-muted py-5">
+                                                <small>🛋️ 暂无讨论，快来发表第一条见解</small>
+                                            </div>
+                                            
+                                            <div v-for="c in selectedMovie.comments" :key="c.id" class="comment-group mb-4">
+                                                <div class="comment-item d-flex gap-3">
+                                                    <div class="user-avatar">{{ c.username[0].toUpperCase() }}</div>
+                                                    <div class="w-100">
+                                                        <div class="d-flex justify-content-between">
+                                                            <span class="comment-user" @click="prepareReply(selectedMovie, c)">{{ c.username }}</span>
+                                                            <span class="text-muted extra-small">{{ c.created_at }}</span>
+                                                        </div>
+                                                        <div class="small text-dark mt-1">{{ c.content }}</div>
+                                                        <div class="mt-2"><span class="reply-btn fw-bold" @click="prepareReply(selectedMovie, c)">回复</span></div>
+                                                    </div>
+                                                </div>
+
+                                                <div v-if="c.replies && c.replies.length > 0" class="replies-container mt-3">
+                                                    <div v-for="reply in c.replies" :key="reply.id" class="comment-reply">
+                                                        <div class="d-flex justify-content-between align-items-center mb-1">
+                                                            <span class="comment-user small" @click="prepareReply(selectedMovie, reply)">{{ reply.username }}</span>
+                                                            <span class="text-muted extra-small">{{ reply.created_at }}</span>
+                                                        </div>
+                                                        <div class="small">
+                                                            <span class="at-user">@{{ reply.parent_username }}</span> {{ reply.content }}
+                                                        </div>
+                                                        <div class="mt-1"><span class="reply-btn" style="font-size:0.65rem" @click="prepareReply(selectedMovie, reply)">回复</span></div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="p-4 bg-light border-top mt-auto">
+                                        <div v-if="selectedMovie.replyTarget" class="reply-tag bg-white border px-3 py-1 rounded-pill d-inline-block mb-2 small shadow-sm">
+                                            <span>回复 <strong>@{{ selectedMovie.replyTarget.username }}</strong></span>
+                                            <span class="ms-2 text-danger" style="cursor:pointer" @click="selectedMovie.replyTarget = null">✕</span>
+                                        </div>
+                                        <div class="input-group">
+                                            <input v-model="selectedMovie.newCommentContent" type="text" id="commentInput" class="form-control border-0 px-4 shadow-none" style="border-radius: 15px 0 0 15px; height: 50px;" placeholder="文明发言，共建社区..." @keyup.enter="submitComment(selectedMovie)">
+                                            <button class="btn btn-primary px-4 fw-bold shadow-sm" style="border-radius: 0 15px 15px 0;" @click="submitComment(selectedMovie)">发送</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal fade" id="editMovieModal" tabindex="-1">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content border-0 shadow-lg" style="border-radius: 25px;">
+                        <div class="modal-header bg-primary text-white py-3 border-0">
+                            <h5 class="modal-title fw-bold">🖊️ 编辑资产详情</h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                        </div>
+                        <div class="modal-body p-4">
+                            <div class="mb-3"><label class="extra-small fw-bold text-muted">标题</label><input v-model="editingMovie.title" class="form-control bg-light border-0"></div>
+                            <div class="mb-3">
+                                <label class="extra-small fw-bold text-muted">分类</label>
+                                <select v-model="editingMovie.category" class="form-select bg-light border-0">
+                                    <option v-for="cat in categories" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
+                                </select>
+                            </div>
+                            <div class="mb-3"><label class="extra-small fw-bold text-muted">更换封面</label><input type="file" class="form-control bg-light border-0" @change="e => editingMovie.coverFile = e.target.files[0]"></div>
+                            <div class="mb-0"><label class="extra-small fw-bold text-muted">简介</label><textarea v-model="editingMovie.summary" class="form-control bg-light border-0" rows="4"></textarea></div>
+                        </div>
+                        <div class="modal-footer border-0 p-4 pt-0"><button @click="updateMovie" class="btn btn-primary btn-lg w-100 fw-bold rounded-pill shadow">确认修改</button></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal fade" id="addMovieModal" tabindex="-1">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content border-0 shadow-lg" style="border-radius: 25px;">
+                        <div class="modal-header bg-success text-white py-3 border-0">
+                            <h5 class="modal-title fw-bold">🚀 电影资产入库</h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                        </div>
+                        <div class="modal-body p-4">
+                            <div class="mb-3"><label class="extra-small fw-bold text-muted">标题</label><input v-model="newMovie.title" class="form-control bg-light border-0 py-2" placeholder="请输入名称"></div>
+                            <div class="mb-3">
+                                <label class="extra-small fw-bold text-muted">分类</label>
+                                <select v-model="newMovie.category" class="form-select bg-light border-0">
+                                    <option v-for="cat in categories" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label class="extra-small fw-bold text-muted">主演 (多选)</label>
+                                <div class="p-2 border rounded bg-light" style="max-height: 100px; overflow-y: auto;">
+                                    <div v-for="a in allActors" :key="a.id" class="form-check small">
+                                        <input class="form-check-input" type="checkbox" :value="a.id" v-model="newMovie.actors" :id="'add_'+a.id">
+                                        <label class="form-check-label" :for="'add_'+a.id">{{ a.name }}</label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="mb-3"><label class="extra-small fw-bold text-muted">封面海报</label><input type="file" class="form-control bg-light border-0" @change="e => newMovie.cover = e.target.files[0]"></div>
+                            <div class="mb-0"><label class="extra-small fw-bold text-muted">剧情梗概</label><textarea v-model="newMovie.summary" class="form-control bg-light border-0" rows="3"></textarea></div>
+                        </div>
+                        <div class="modal-footer border-0 p-4 pt-0"><button @click="addMovie" class="btn btn-success btn-lg w-100 fw-bold rounded-pill shadow">确认入库</button></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        axios.interceptors.request.use(config => {
+            const token = localStorage.getItem('my_token');
+            if (token) config.headers.Authorization = `Token ${token}`;
+            return config;
+        });
+
+        new Vue({
+            el: '#app',
+            data: {
+                movies: [], categories: [], allActors: [], totalCount: 0, topDirector: '',
+                nextPage: null, prevPage: null, isLoggedIn: false, isAdmin: false, username: '',
+                loginData: { username: '', password: '' },
+                newMovie: { title: '', category: null, actors: [], cover: null, summary: '' },
+                editingMovie: { id: null, title: '', category: null, actors: [], summary: '', coverFile: null },
+                selectedMovie: null,
+                filterParams: { search: '', category_name: '', min_rating: 0, ordering: '-created_at' },
+                toasts: [], toastId: 0, timer: null
+            },
+            computed: {
+                metrics() {
+                    return [
+                        { label: '库内资产', value: this.totalCount + ' 部', bg: 'bg-primary' },
+                        { label: '首席导演', value: this.topDirector || '统计中', bg: 'bg-info' },
+                        { label: '当前筛选', value: this.filterParams.category_name || '全库', bg: 'bg-dark' },
+                        { label: '系统状态', value: 'API 云就绪', bg: 'bg-success' }
+                    ];
+                },
+                // 递归计算电影总评论数
+                totalCommentsCount() {
+                    if (!this.selectedMovie || !this.selectedMovie.comments) return 0;
+                    let count = 0;
+                    const recursiveCount = (list) => {
+                        list.forEach(c => {
+                            count++;
+                            if (c.replies && c.replies.length > 0) recursiveCount(c.replies);
+                        });
+                    };
+                    recursiveCount(this.selectedMovie.comments);
+                    return count;
+                }
+            },
+            methods: {
+                notify(msg, icon = '✅') {
+                    const id = this.toastId++;
+                    this.toasts.push({ id, msg, icon });
+                    setTimeout(() => { this.toasts = this.toasts.filter(t => t.id !== id); }, 3000);
+                },
+
+                fetchMovies(url = null) {
+                    let targetUrl = url;
+                    if (!targetUrl) {
+                        const baseUrl = 'http://127.0.0.1:8000/api/movies/';
+                        const p = new URLSearchParams();
+                        Object.keys(this.filterParams).forEach(key => {
+                            const val = this.filterParams[key];
+                            if (val !== '' && val !== 0 && val !== null) p.append(key, val);
+                        });
+                        targetUrl = p.toString() ? `${baseUrl}?${p.toString()}` : baseUrl;
+                    }
+
+                    axios.get(targetUrl).then(res => {
+                        const data = res.data.results || res.data;
+                        this.movies = data.map(m => ({ 
+                            ...m, isLiking: false, newCommentContent: '', replyTarget: null 
+                        }));
+                        this.totalCount = res.data.count || res.data.length;
+                        this.nextPage = res.data.next; this.prevPage = res.data.previous;
+                    }).catch(() => this.notify("数据同步失败", "❌"));
+                },
+
+                toggleFilter(key, value) {
+                    this.filterParams[key] = (this.filterParams[key] === value) ? (typeof value === 'number' ? 0 : '') : value;
+                    this.fetchMovies();
+                },
+
+                resetFilters() {
+                    this.filterParams = { search: '', category_name: '', min_rating: 0, ordering: '-created_at' };
+                    this.fetchMovies();
+                },
+
+                openDetail(movie) {
+                    this.selectedMovie = movie;
+                    this.$nextTick(() => { new bootstrap.Modal(document.getElementById('movieDetailModal')).show(); });
+                },
+
+                rateMovie(movie, score) {
+                    axios.post(`http://127.0.0.1:8000/api/movies/${movie.id}/rate/`, { score }).then(res => {
+                        movie.rating = res.data.new_rating;
+                        this.initDashboard();
+                        this.notify(`已打分: ${score}`, "⭐");
+                    });
+                },
+
+                prepareReply(movie, comment) { 
+                    Vue.set(movie, 'replyTarget', comment);
+                    this.$nextTick(() => { document.getElementById('commentInput').focus(); });
+                },
+
+                // 🚀 【重构核心】支持树状数据即时插入
+                submitComment(movie) {
+                    if (!movie.newCommentContent.trim()) return;
+                    const payload = { 
+                        movie: movie.id, 
+                        content: movie.newCommentContent, 
+                        parent: movie.replyTarget ? movie.replyTarget.id : null 
+                    };
+                    axios.post('http://127.0.0.1:8000/api/comments/', payload).then(res => {
+                        const newComment = { ...res.data, replies: [] };
+                        
+                        if (payload.parent) {
+                            // 查找父评论并插入其 replies 数组
+                            let parentFound = false;
+                            movie.comments.forEach(root => {
+                                // 情况1：回复的是根评论
+                                if (root.id === payload.parent) {
+                                    root.replies.push(newComment);
+                                    parentFound = true;
+                                } 
+                                // 情况2：回复的是子回复 (目前系统只做2级展示，新回复也挂在根节点下)
+                                else if (root.replies.some(r => r.id === payload.parent)) {
+                                    root.replies.push(newComment);
+                                    parentFound = true;
+                                }
+                            });
+                        } else {
+                            // 发表根评论，直接置顶
+                            movie.comments.unshift(newComment);
+                        }
+                        
+                        movie.newCommentContent = ''; movie.replyTarget = null;
+                        this.notify("影评已发布", "💬");
+                        this.$nextTick(() => {
+                            const box = document.getElementById('detailScrollBox');
+                            if(box) box.scrollTop = box.scrollHeight;
+                        });
+                    }).catch(err => { this.notify(err.response.data.content?.[0] || "发布失败", "⚠️"); });
+                },
+
+                initDashboard() {
+                    axios.get('http://127.0.0.1:8000/api/categories/stats/').then(res => {
+                        const s = res.data; const labels = s.map(i => i.name);
+                        const opt = { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 } } } } };
+                        if (this.countChart) this.countChart.destroy();
+                        this.countChart = new Chart(document.getElementById('categoryCountChart'), {
+                            type: 'doughnut', data: { labels: labels, datasets: [{ data: s.map(i => i.movie_count), backgroundColor: ['#2c3e50', '#e74c3c', '#3498db', '#f1c40f', '#2ecc71'], borderWidth: 0 }] },
+                            options: { ...opt, cutout: '75%', onClick: (e, el) => { if (el.length > 0) this.toggleFilter('category_name', labels[el[0].index]); } }
+                        });
+                        if (this.ratingChart) this.ratingChart.destroy();
+                        this.ratingChart = new Chart(document.getElementById('categoryRatingChart'), {
+                            type: 'bar', data: { labels: labels, datasets: [{ label: '均分', data: s.map(i => i.avg_rating), backgroundColor: 'rgba(74, 144, 226, 0.7)', borderRadius: 8 }] },
+                            options: { ...opt, scales: { y: { beginAtZero: true, max: 10 } } }
+                        });
+                    });
+                },
+
+                likeMovie(movie) {
+                    Vue.set(movie, 'isLiking', true); setTimeout(() => Vue.set(movie, 'isLiking', false), 800);
+                    axios.post(`http://127.0.0.1:8000/api/movies/${movie.id}/like/`, {}).then(res => { movie.likes = res.data.likes; });
+                },
+
+                openEditModal(movie) {
+                    this.editingMovie = { ...movie, category: movie.category, coverFile: null };
+                    new bootstrap.Modal(document.getElementById('editMovieModal')).show();
+                },
+
+                updateMovie() {
+                    let fd = new FormData();
+                    fd.append('title', this.editingMovie.title); fd.append('category', this.editingMovie.category);
+                    fd.append('summary', this.editingMovie.summary);
+                    if (this.editingMovie.coverFile) fd.append('cover', this.editingMovie.coverFile);
+                    axios.patch(`http://127.0.0.1:8000/api/movies/${this.editingMovie.id}/`, fd).then(() => {
+                        this.fetchMovies(); this.initDashboard();
+                        bootstrap.Modal.getInstance(document.getElementById('editMovieModal')).hide();
+                        this.notify("更新成功", "🖊️");
+                    });
+                },
+
+                addMovie() {
+                    let fd = new FormData();
+                    fd.append('title', this.newMovie.title); fd.append('category', this.newMovie.category);
+                    fd.append('summary', this.newMovie.summary);
+                    if (this.newMovie.cover) fd.append('cover', this.newMovie.cover);
+                    this.newMovie.actors.forEach(id => fd.append('actors', id));
+                    axios.post('http://127.0.0.1:8000/api/movies/', fd).then(() => {
+                        this.fetchMovies(); this.initDashboard();
+                        bootstrap.Modal.getInstance(document.getElementById('addMovieModal')).hide();
+                        this.notify("资产已入库", "🚀");
+                        this.newMovie = { title: '', category: this.categories[0]?.id, actors: [], cover: null, summary: '' };
+                    });
+                },
+
+                deleteMovie(id) {
+                    if (confirm('确认销毁该资产？')) axios.delete(`http://127.0.0.1:8000/api/movies/${id}/`).then(() => { 
+                        this.fetchMovies(); this.initDashboard(); this.notify("已移除", "🗑️"); 
+                    });
+                },
+
+                exportData() {
+                    this.notify("正在导出报表...", "⏳");
+                    const p = new URLSearchParams();
+                    Object.keys(this.filterParams).forEach(key => { if (this.filterParams[key]) p.append(key, this.filterParams[key]); });
+                    axios.get(`http://127.0.0.1:8000/api/movies/export_excel/?${p.toString()}`, { responseType: 'blob' })
+                        .then(res => {
+                            const url = window.URL.createObjectURL(new Blob([res.data]));
+                            const link = document.createElement('a'); link.href = url;
+                            link.setAttribute('download', '资产报表.xlsx'); document.body.appendChild(link);
+                            link.click(); this.notify("导出成功", "✅");
+                        });
+                },
+
+                login() {
+                    axios.post('http://127.0.0.1:8000/api/api-token-auth/', this.loginData).then(res => {
+                        localStorage.setItem('my_token', res.data.token);
+                        localStorage.setItem('is_staff', res.data.is_staff);
+                        localStorage.setItem('username', res.data.username);
+                        location.reload();
+                    }).catch(() => this.notify("验证失败", "❌"));
+                },
+                logout() { localStorage.clear(); location.reload(); }
+            },
+            mounted() {
+                const token = localStorage.getItem('my_token');
+                if (token) {
+                    this.isLoggedIn = true; this.isAdmin = (localStorage.getItem('is_staff') === 'true');
+                    this.username = localStorage.getItem('username');
+                    this.fetchMovies(); this.initDashboard();
+                    axios.get('http://127.0.0.1:8000/api/actors/').then(res => { this.allActors = res.data.results || res.data; });
+                    axios.get('http://127.0.0.1:8000/api/categories/').then(res => {
+                        this.categories = res.data.results || res.data;
+                        if (this.categories.length) this.newMovie.category = this.categories[0].id;
+                    });
+                    axios.get('http://127.0.0.1:8000/api/directors/stats/').then(res => {
+                        if (res.data.length > 0) {
+                            const top = res.data.sort((a, b) => b.movie_count - a.movie_count)[0];
+                            this.topDirector = `${top.name}(${top.movie_count}部)`;
+                        }
+                    });
+                }
+            },
+            watch: {
+                'filterParams.search'() { if (this.timer) clearTimeout(this.timer); this.timer = setTimeout(() => this.fetchMovies(), 500); }
+            }
+        });
+    </script>
+</body>
+
+</html>
